@@ -94,6 +94,7 @@ svg.i { width: 24px; height: 24px; fill: currentColor; display: block; flex: non
 /* ---------- a post ---------- */
 #posts { padding-bottom: 30vh; }
 .post { padding-bottom: 21px; }
+.post:empty { padding-bottom: calc(125% + 180px); } /* not built yet: the height of a built one (56 + slide + 46 + 36 + 21 + 21) */
 .who { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 4px 0 12px; }
 .who img { width: 32px; height: 32px; border-radius: 50%; }
 .who div { flex: 1; min-width: 0; line-height: 16px; }
@@ -125,6 +126,7 @@ svg.i { width: 24px; height: 24px; fill: currentColor; display: block; flex: non
 .cap { position: relative; padding: 0 14px; white-space: pre-line; overflow-wrap: anywhere; }
 .cap p { unicode-bidi: plaintext; } /* each line of a caption reads in its own direction (Arabic letters) */
 .cap p { margin: 0; }
+.cap.shut { min-height: 36px; }
 .cap.shut p { max-height: 36px; overflow: hidden; }
 .cap em { font-style: normal; color: var(--tag); }
 .cap .more { position: absolute; right: 14px; bottom: 0; height: 18px; padding-left: 34px; color: var(--sub); background: linear-gradient(90deg, transparent, var(--bg) 26px); }
@@ -229,7 +231,7 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>'
 const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('ux-posts.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('ux-posts.' + k, JSON.stringify(v)); } catch {} } };
 const posted = new Set(store.get('postes', []));
-const S = { cur: null, slide: {}, serie: null, filter: 'all', ecr: 'ar', guides: store.get('reperes', false), dark: store.get('sombre', false) };
+const S = { cur: null, slide: {}, liked: new Set(), saved: new Set(), open: new Set(), serie: null, filter: 'all', ecr: 'ar', guides: store.get('reperes', false), dark: store.get('sombre', false) };
 const SERIES = [...new Set(P.map((p) => p.serie))];
 // the letters of the Darija (creator, 2026-12-23: a filter, « par defaut post lettre arab »): never remembered, so the page always opens on Arabic letters
 const inEcr = (p) => S.ecr === 'all' || p.ecr === S.ecr;
@@ -251,23 +253,40 @@ $('#grid').innerHTML = FEED.map((p) => `<a href="#${p.id}" data-id="${p.id}" ari
 
 // ---------- the posts
 const caption = (p) => esc(p.caption).replace(/(^|\s)([#@][\p{L}\p{N}_.]+)/gu, '$1<em>$2</em>');
-$('#posts').innerHTML = FEED.map((p) => `
-  <article class="post" data-id="${p.id}" aria-label="${esc(p.title)}">
-    <div class="who"><img src="apercu/avatar.webp" alt=""><div><b>sqli_ayoub</b><small>${esc(p.label)}</small></div><button class="sq" data-do="menu" aria-label="Options">${icon('dots')}</button></div>
-    <div class="media"><div class="track" tabindex="0" aria-label="${p.slides.length} slides">${p.slides.map((_, i) => `<div><img alt="${esc(p.alts[i] || `${p.title}, slide ${i + 1}`)}" draggable="false">${i ? '' : '<div class="guide"><i class="cut a"></i><i class="cut b"></i></div>'}<div class="guide"><i class="safe"></i><i class="cnt"></i></div></div>`).join('')}</div>
-      <span class="nb">1/${p.slides.length}</span>
-      <button class="arrow l" data-do="prev" aria-label="Slide précédente" hidden>${icon('left')}</button><button class="arrow r" data-do="next" aria-label="Slide suivante">${icon('right')}</button>
-      <div class="pop">${icon('heart-fill')}</div></div>
-    <div class="acts"><button class="sq like" data-do="like" aria-pressed="false" aria-label="J’aime">${icon('heart')}</button><button class="sq" data-do="open" aria-label="Lire la légende">${icon('chat')}</button><button class="sq" data-do="menu" aria-label="Partager">${icon('send')}</button>
-      <div class="dots">${p.slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div><button class="sq" data-do="save" aria-pressed="false" aria-label="Enregistrer">${icon('save')}</button></div>
-    <div class="cap shut"><p><b>sqli_ayoub</b> ${caption(p)}</p><button class="more" data-do="open">… plus</button></div>
-    <div class="when"></div>
-  </article>`).join('');
+// Only the posts near the screen exist: all of them at once (550 posts, 5 300 slides) is more memory than a phone gives a
+// tab, and Chrome closed it on the first tap (« Can't open this page », creator, 2026-12-24). The others are empty shells.
+$('#posts').innerHTML = FEED.map((p) => `<article class="post" data-id="${p.id}" aria-label="${esc(p.title)}"></article>`).join('');
 const artOf = (id) => $(`.post[data-id="${id}"]`);
+const when = (id) => (posted.has(id) ? 'Posté' : 'Pas encore posté');
+const inside = (p) => { const at = S.slide[p.id] || 0, n = p.slides.length, liked = S.liked.has(p.id), saved = S.saved.has(p.id); return `
+    <div class="who"><img src="apercu/avatar.webp" alt=""><div><b>sqli_ayoub</b><small>${esc(p.label)}</small></div><button class="sq" data-do="menu" aria-label="Options">${icon('dots')}</button></div>
+    <div class="media"><div class="track" tabindex="0" aria-label="${n} slides">${p.slides.map((_, i) => `<div><img alt="${esc(p.alts[i] || `${p.title}, slide ${i + 1}`)}" draggable="false">${i ? '' : '<div class="guide"><i class="cut a"></i><i class="cut b"></i></div>'}<div class="guide"><i class="safe"></i><i class="cnt"></i></div></div>`).join('')}</div>
+      <span class="nb">${at + 1}/${n}</span>
+      <button class="arrow l" data-do="prev" aria-label="Slide précédente"${at ? '' : ' hidden'}>${icon('left')}</button><button class="arrow r" data-do="next" aria-label="Slide suivante"${at < n - 1 ? '' : ' hidden'}>${icon('right')}</button>
+      <div class="pop">${icon('heart-fill')}</div></div>
+    <div class="acts"><button class="sq like" data-do="like" aria-pressed="${liked}" aria-label="J’aime">${icon(liked ? 'heart-fill' : 'heart')}</button><button class="sq" data-do="open" aria-label="Lire la légende">${icon('chat')}</button><button class="sq" data-do="menu" aria-label="Partager">${icon('send')}</button>
+      <div class="dots">${p.slides.map((_, i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</div><button class="sq" data-do="save" aria-pressed="${saved}" aria-label="Enregistrer">${icon(saved ? 'save-fill' : 'save')}</button></div>
+    <div class="cap${S.open.has(p.id) ? '' : ' shut'}"><p><b>sqli_ayoub</b> ${caption(p)}</p><button class="more" data-do="open">… plus</button></div>
+    <div class="when">${when(p.id)}</div>`; };
+/** Builds the post if it is an empty shell, on the slide where it was left. */
+function build(id) {
+  const a = artOf(id);
+  if (a.firstChild) return a;
+  a.innerHTML = inside(byId[id]); a.style.paddingBottom = '';
+  const t = $('.track', a); wire(t, id); seen.observe($('.media', a));
+  t.scrollTo({ left: (S.slide[id] || 0) * t.clientWidth, behavior: 'instant' });
+  return a;
+}
+/** Empties a post that went far away: its elements and its pictures leave the memory, its height stays. */
+function empty(a) {
+  if (!a.firstChild) return;
+  if (S.open.has(a.dataset.id) && a.offsetHeight) a.style.paddingBottom = `${a.offsetHeight}px`;
+  seen.unobserve($('.media', a)); a.replaceChildren();
+}
 
 /** The thumbnail at once, then the real slide; the slide shown and its two neighbours only. */
 function load(id, at) {
-  const p = byId[id], imgs = $$('.track img', artOf(id));
+  const p = byId[id], imgs = $$('.track img', build(id));
   for (let i = Math.max(0, at - 1); i <= Math.min(p.slides.length - 1, at + 2); i++) {
     const im = imgs[i];
     if (im.dataset.full) continue;
@@ -275,12 +294,12 @@ function load(id, at) {
     const full = new Image(); full.onload = () => { im.src = full.src; }; full.src = p.slides[i];
   }
 }
-const near = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && load(e.target.dataset.id, S.slide[e.target.dataset.id] || 0)), { root: feed, rootMargin: '700px 0px' });
+const near = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting ? load(e.target.dataset.id, S.slide[e.target.dataset.id] || 0) : empty(e.target)), { root: feed, rootMargin: '1400px 0px' });
 const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting && !feed.hidden) setCur(e.target.closest('.post').dataset.id); }), { root: feed, rootMargin: '-45% 0px -45% 0px' });
-$$('.post').forEach((a) => { near.observe(a); seen.observe($('.media', a)); });
+$$('.post').forEach((a) => near.observe(a));
 
 function paintSlide(id) {
-  const a = artOf(id), i = S.slide[id] || 0, n = byId[id].slides.length, nb = $('.nb', a);
+  const a = build(id), i = S.slide[id] || 0, n = byId[id].slides.length, nb = $('.nb', a);
   $$('.dots i', a).forEach((d, k) => d.classList.toggle('on', k === i));
   nb.textContent = `${i + 1}/${n}`; nb.classList.add('show'); clearTimeout(nb.t); nb.t = setTimeout(() => nb.classList.remove('show'), 2500);
   $('.arrow.l', a).hidden = i === 0; $('.arrow.r', a).hidden = i === n - 1;
@@ -289,12 +308,11 @@ function paintSlide(id) {
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function go(id, i, smooth = true) {
-  const t = $('.track', artOf(id)), n = byId[id].slides.length;
+  const t = $('.track', build(id)), n = byId[id].slides.length;
   t.scrollTo({ left: Math.max(0, Math.min(n - 1, i)) * t.clientWidth, behavior: smooth && !calm ? 'smooth' : 'instant' });
 }
-$$('.track').forEach((t) => {
-  const id = t.closest('.post').dataset.id;
-  t.addEventListener('scroll', () => { const i = Math.round(t.scrollLeft / t.clientWidth); if (i !== (S.slide[id] || 0)) { S.slide[id] = i; paintSlide(id); } }, { passive: true });
+function wire(t, id) {
+  t.addEventListener('scroll', () => { if (!t.clientWidth) return; const i = Math.round(t.scrollLeft / t.clientWidth); if (i !== (S.slide[id] || 0)) { S.slide[id] = i; paintSlide(id); } }, { passive: true });
   // two taps like the post, as in the app: a phone does not always send dblclick
   let tap = { at: 0, x: 0, y: 0 }, touched = 0;
   t.addEventListener('dblclick', () => { if (Date.now() - touched > 700) like(id, true); });
@@ -311,7 +329,7 @@ $$('.track').forEach((t) => {
     const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (!t.classList.contains('drag')) return; const to = Math.abs(dx) > 40 ? at - Math.sign(dx) : at; go(id, to); setTimeout(() => t.classList.remove('drag'), calm ? 0 : 380); };
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   });
-});
+}
 
 // ---------- the open post, at the right
 function paintDetail() {
@@ -369,7 +387,7 @@ function paintShelf() {
   $$('.serie').forEach((s) => { const n = $$('.card', s).filter((c) => !c.hidden).length; s.hidden = !n; $('h2 span', s).textContent = `${n} post${n > 1 ? 's' : ''}`; });
   const empty = $$('.card').every((c) => c.hidden);
   $('#none').hidden = !empty; $('#none').textContent = S.filter === 'done' ? 'Aucun post marqué comme posté. Coche-le au survol de sa cover, ou dans son menu.' : 'Tout est posté.';
-  $$('.post').forEach((a) => ($('.when', a).textContent = posted.has(a.dataset.id) ? 'Posté' : 'Pas encore posté'));
+  $$('.when').forEach((w) => (w.textContent = when(w.closest('.post').dataset.id)));
 }
 function setLook() {
   screen_.dataset.guides = S.guides; screen_.dataset.dark = S.dark;
@@ -387,7 +405,8 @@ async function copy(text, msg) {
   }
 }
 function like(id, only) {
-  const b = $('.like', artOf(id)), on = only || b.getAttribute('aria-pressed') !== 'true';
+  const b = $('.like', build(id)), on = only || !S.liked.has(id);
+  S.liked[on ? 'add' : 'delete'](id);
   b.setAttribute('aria-pressed', on); $('use', b).setAttribute('href', on ? '#i-heart-fill' : '#i-heart');
   if (only) { const h = $('.pop', artOf(id)); h.classList.remove('go'); void h.offsetWidth; h.classList.add('go'); }
 }
@@ -415,8 +434,8 @@ addEventListener('click', (e) => {
     back: () => { history.pushState(null, '', location.pathname + location.search); route(); },
     prev: () => go(id, at - 1), next: () => go(id, at + 1),
     jump: () => { const i = +b.dataset.i; if (S.cur !== id) { location.hash = id; setTimeout(() => go(id, i, false), 60); } else { feed.scrollTop = artOf(id).offsetTop - 52; go(id, i); } },
-    like: () => like(id), open: () => $('.cap', artOf(id)).classList.remove('shut'),
-    save: () => { const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', on); $('use', b).setAttribute('href', on ? '#i-save-fill' : '#i-save'); },
+    like: () => like(id), open: () => { S.open.add(id); $('.cap', build(id)).classList.remove('shut'); },
+    save: () => { const on = !S.saved.has(id); S.saved[on ? 'add' : 'delete'](id); b.setAttribute('aria-pressed', on); $('use', b).setAttribute('href', on ? '#i-save-fill' : '#i-save'); },
     menu: () => menu(id), close: () => {},
     'copy-cap': () => copy(byId[id].caption, 'Légende copiée'),
     'copy-alt': () => copy(byId[id].alts.map((a, i) => `${i + 1}. ${a}`).join('\n\n'), 'Textes alternatifs copiés'),
